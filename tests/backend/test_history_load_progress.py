@@ -9,6 +9,7 @@ import pandas as pd
 from app.services.aplicacion import EstadoAplicacion
 from app.services.historial.cargar_historial import CargadorHistorial
 from app.modulos.estadistico.filtro import FiltroEstadistico
+from app.services import cache_causal
 from app.services.reproduccion import MotorReproduccionValidacion
 from app.services.procedencia_normalidad import effective_parameters
 from app.services.procedencia_normalidad import sha256_canonical
@@ -41,9 +42,35 @@ class HistoryLoadProgressTests(unittest.TestCase):
         self.assertTrue(any('pares completados' in message for _, _, message in reports))
         self.assertTrue(any('sensores completados' in message for _, _, message in reports))
         reports.clear()
-        self.state.cargar_real(lambda *args: reports.append(args))
-        self.assertTrue(self.state.future_preparation_cache['reused'])
-        self.assertNotIn('context_pairs', [phase for phase, _, _ in reports])
+        restarted = EstadoAplicacion(CargadorHistorial(), FiltroEstadistico(), self.state.static_history_dir,
+                                    self.state.real_history_path, self.state.analysis_cache_path)
+        restarted.cargar_real(lambda *args: reports.append(args))
+        self.assertTrue(restarted.future_preparation_cache['reused'])
+        phases = [phase for phase, _, _ in reports]
+        self.assertNotIn('baseline_prepare', phases)
+        self.assertNotIn('context_pairs', phases)
+
+    def test_confidence_changes_keep_cache_key_but_detector_changes_invalidate_it(self):
+        root = Path(self.temp.name) / 'app'
+        confidence = root / 'flow' / 'confidence.py'
+        explanation = confidence.with_name('confidence_change.py')
+        statistical = root / 'services' / 'reproduccion.py'
+        contextual = root / 'modulos' / 'contextual' / 'filtro.py'
+        for path in (confidence, explanation, statistical, contextual):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('# original', encoding='utf-8')
+        history = self.state.cargador.cargar_real(self.state.real_history_path)
+        config = self.state.filtro_contextual.config
+        map_path = self.state._ruta_cache_contextual()
+        with patch.object(cache_causal.app, '__file__', str(root / '__init__.py')):
+            original = cache_causal.cache_key({}, history, config, map_path)
+            for path in (confidence, explanation):
+                path.write_text('# changed Output', encoding='utf-8')
+            self.assertEqual(cache_causal.cache_key({}, history, config, map_path), original)
+            for path in (statistical, contextual):
+                path.write_text('# changed preparation', encoding='utf-8')
+                self.assertNotEqual(cache_causal.cache_key({}, history, config, map_path), original)
+                path.write_text('# original', encoding='utf-8')
 
     def test_callback_preserves_baseline(self):
         history = self.state.cargador.cargar_real(self.state.real_history_path)

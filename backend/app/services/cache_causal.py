@@ -21,6 +21,8 @@ from app.services.procedencia_normalidad import sha256_canonical
 
 logger = logging.getLogger(__name__)
 VERSION = 1
+# These modules annotate or explain Output after both detectors have run.
+OUTPUT_CONFIDENCE_MODULES = {"flow/confidence.py", "flow/confidence_change.py"}
 
 
 def file_digest(path: Path):
@@ -35,10 +37,12 @@ def file_digest(path: Path):
 
 def cache_key(identity, history, contextual_config, map_path):
     root = Path(app.__file__).resolve().parent
-    # Incluye dependencias locales indirectas, no solo la rutina de preparación.
+    # Keep indirect preparation dependencies in the key. Output confidence
+    # runs after preparation and cannot change the persisted detector state.
     implementation = {
         path.relative_to(root).as_posix(): file_digest(path)
         for path in sorted(root.rglob("*.py"))
+        if path.relative_to(root).as_posix() not in OUTPUT_CONFIDENCE_MODULES
     }
     return sha256_canonical({
         "version": VERSION,

@@ -60,7 +60,7 @@ class ConfidenceSensor(SensorEntity):
         keys = ("entity_id", "source_entity_id", "source_value", "source_state", "source_timestamp",
                 "evaluated_at", "observation_id", "flow_id", "execution_id", "config_hash",
                 "confidence_kind", "confidence_calibrated", "evidence_coverage", "method",
-                "active_filters", "available_filters", "reason", "activity",
+                "active_filters", "available_filters", "positive_filters", "policy_version", "reason", "activity",
                 "confidence_change_reason", "confidence_change_detail")
         attributes = {key: item.get(key) for key in keys}
         attributes["confidence_entity_id"] = attributes.pop("entity_id")
@@ -92,7 +92,7 @@ class ConfidenceSensor(SensorEntity):
             signature = (self.available, *(item.get(key) for key in (
                 "store_id", "session_id", "flow_id", "execution_id", "config_hash",
                 "activity", "value", "reason", "method", "active_filters",
-                "available_filters", "evidence_coverage", "confidence_change_detail")))
+                "available_filters", "positive_filters", "policy_version", "evidence_coverage", "confidence_change_detail")))
         if signature != self._signature:
             self._signature = signature
             self.async_write_ha_state()

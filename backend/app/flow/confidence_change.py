@@ -6,7 +6,8 @@ from itertools import permutations
 LABELS = {"statistical_focus": "Estadístico", "contextual": "Contextual", "classifier": "Clasificador"}
 EXCLUSIONS = {"insufficient_data": "datos insuficientes", "skipped": "omitido por el flujo",
               "disabled": "deshabilitado", "context_not_evaluable": "contexto no evaluable",
-              "error": "error de ejecución", "pending": "pendiente"}
+              "error": "error de ejecución", "pending": "pendiente",
+              "classifier_abstained": "abstención del clasificador", "unknown_filter_signal": "señal desconocida"}
 FAMILIES = {"level": "nivel", "innovation": "innovación", "trend": "tendencia"}
 RELATIONS = {"supports": "respaldo", "contradicts": "contradicción", "observed_neutral": "neutral"}
 
@@ -180,7 +181,10 @@ def explain_confidence_change(previous, current, reading):
     trace = reading.get("execution_trace") or {}
     votes = fusion.get("contributions") or {}
     scores = {node: vote["suspicion_score"] for node, vote in votes.items()}
+    weighted_votes = {node: _pick(vote, ("confidence_penalty", "signal", "module_type"))
+                      for node, vote in votes.items() if "confidence_penalty" in vote}
     current["_scores"] = scores
+    current["_weighted_votes"] = weighted_votes
     current["_excluded"] = fusion.get("excluded_filters") or {}
     evidence = {entry["evidence_id"]: entry for entry in trace.get("evidence", []) if entry.get("evidence_id")}
     modules = trace.get("filters", {})
@@ -198,6 +202,7 @@ def explain_confidence_change(previous, current, reading):
 
     old_value, value = previous.get("value"), current["value"]
     old_scores = previous.get("_scores", {})
+    old_weighted_votes = previous.get("_weighted_votes", {})
     comparable = value is not None and old_value is not None
     delta = round(value - old_value, 6) if comparable else None
     if comparable:
@@ -220,11 +225,16 @@ def explain_confidence_change(previous, current, reading):
 
     order = trace.get("execution_order", [])
     excluded = fusion.get("excluded_filters") or {}
+    corroboration = current.get("positive_filters"), current.get("active_filters")
+    prior_corroboration = previous.get("positive_filters"), previous.get("active_filters")
+    if corroboration[0] is not None and (not comparable or corroboration != prior_corroboration):
+        sentences.append(f"Coincidieron {corroboration[0]} de {corroboration[1]} tipos de filtro habilitados.")
     rows = []
     for node in dict.fromkeys([*order, *votes, *old_scores]):
         if node not in votes and node not in old_scores:
             continue
-        module = modules.get(node, {}).get("module_type")
+        old_vote, new_vote = old_weighted_votes.get(node, {}), weighted_votes.get(node, {})
+        module = modules.get(node, {}).get("module_type") or old_vote.get("module_type")
         label = LABELS.get(module, node)
         before, after = old_scores.get(node), scores.get(node)
         row = {"node_id": node, "module_type": module, "before": before, "after": after}
@@ -254,7 +264,18 @@ def explain_confidence_change(previous, current, reading):
         elif comparable:
             reason = excluded.get(node, "sin resultado")
             sentences.append(f"{label} dejó de aportar ({EXCLUSIONS.get(reason, reason)}).")
-        if comparable and scores and old_scores and fusion.get("method") == "uniform_v1":
+        if old_vote or new_vote:
+            prior_penalty, penalty = old_vote.get("confidence_penalty"), new_vote.get("confidence_penalty")
+            row.update(signal_before=old_vote.get("signal"), signal_after=new_vote.get("signal"),
+                       penalty_before_pp=round(100 * prior_penalty, 6) if prior_penalty is not None else None,
+                       penalty_after_pp=round(100 * penalty, 6) if penalty is not None else None)
+            if comparable and old_weighted_votes and weighted_votes:
+                impact = round(100 * ((prior_penalty or 0.) - (penalty or 0.)), 6)
+                row["impact_pp"] = impact
+                if impact:
+                    sentences.append(f"El aporte del filtro {label} {'subió' if impact > 0 else 'bajó'} "
+                                     f"la confianza en {_number(abs(impact))} puntos porcentuales.")
+        elif comparable and scores and old_scores and fusion.get("method") == previous.get("method") == "uniform_v1":
             # Change of each normalized vote including the change of denominator.
             row["impact_pp"] = round(100 * ((before or 0) / len(old_scores) - (after or 0) / len(scores)), 6)
             # Change membership first, then update the scores of continuing voters.
@@ -264,7 +285,7 @@ def explain_confidence_change(previous, current, reading):
         rows.append(row)
     if comparable and (not scores or not old_scores):
         sentences.append("Evidencia insuficiente para atribuir el cambio a un filtro.")
-    if comparable and scores.keys() != old_scores.keys() and old_scores and scores:
+    if comparable and scores.keys() != old_scores.keys() and old_scores and scores and fusion.get("method") == "uniform_v1":
         sentences.append(f"Filtros con aporte: {len(old_scores)} → {len(scores)}. "
                          f"Cada filtro pasó de pesar {_number(100 / len(old_scores), 2)} % "
                          f"a {_number(100 / len(scores), 2)} % en el promedio.")
@@ -284,3 +305,8 @@ def explain_confidence_change(previous, current, reading):
         "previous_coverage": previous.get("evidence_coverage"), "coverage": current["evidence_coverage"],
         "execution_order": order, "filters": rows, "excluded_filters": excluded, "reason": fusion.get("reason"),
     }
+    if corroboration[0] is not None:
+        current["confidence_change_detail"].update(positive_filters=corroboration[0], active_filters=corroboration[1],
+                                                    previous_positive_filters=prior_corroboration[0],
+                                                    previous_active_filters=prior_corroboration[1],
+                                                    policy_version=fusion["schema_version"])

@@ -15,6 +15,7 @@ from app.flow.confidence_change import explain_confidence_change
 
 VERSION = "confidence-entities-v1"
 SOURCE_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
+COMPARISON_FIELDS = {"_scores", "_facts", "_excluded", "_weighted_votes"}
 CATALOG_SCHEMA = """
     CREATE TABLE IF NOT EXISTS confidence_catalog (
         source_entity_id TEXT NOT NULL, source_mode TEXT NOT NULL, session_id TEXT,
@@ -96,7 +97,7 @@ class ConfidenceEntityStore:
         db.execute("INSERT OR REPLACE INTO confidence_catalog VALUES (?,?,?,?,?,?)",
                    (item["source_entity_id"], item.get("source_mode", "live"), session_id, revision,
                     _json(item), int(item.get("deleted", False))))
-        return {key: value for key, value in item.items() if key not in ("_scores", "_facts", "_excluded")}
+        return {key: value for key, value in item.items() if key not in COMPARISON_FIELDS}
 
     def start(self, session_id, flow_id, sources, *, test=False):
         sources = sorted(set(sources))
@@ -150,6 +151,8 @@ class ConfidenceEntityStore:
                         "execution_id": reading.get("execution_id"), "config_hash": reading.get("config_hash"),
                         "evidence_coverage": reading.get("evidence_coverage"), "method": fusion.get("method"),
                         "active_filters": fusion.get("active_filters"), "available_filters": fusion.get("available_filters"),
+                        "positive_filters": len(fusion["positive_filter_types"]) if "positive_filter_types" in fusion else None,
+                        "policy_version": fusion.get("schema_version"),
                         "reason": fusion.get("reason"), "confidence_kind": reading.get("confidence_kind", "operational_index"),
                         "confidence_calibrated": reading.get("confidence_calibrated") is True,
                         "last_changed": now if value != previous.get("value") else previous["last_changed"]}
@@ -203,7 +206,6 @@ class ConfidenceEntityStore:
                 items = [{**{key: item[key] for key in fields}, "source_mode": item.get("source_mode", "live")}
                          for item in items]
             for item in items:
-                item.pop("_scores", None)
-                item.pop("_facts", None)
-                item.pop("_excluded", None)
+                for key in COMPARISON_FIELDS:
+                    item.pop(key, None)
         return {"schema_version": VERSION, "store_id": self.store_id, "revision": revision, "entities": items}

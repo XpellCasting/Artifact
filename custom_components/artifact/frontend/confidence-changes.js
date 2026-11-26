@@ -2,7 +2,10 @@
 const terms = { supports: "respalda", contradicted: "contradicción", contradicts: "contradice", supported: "respaldo",
   observed_neutral: "neutral", unknown: "desconocido", missing: "ausente", evaluated: "evaluado",
   level: "nivel", innovation: "innovación", trend: "tendencia", normal: "normal", sensor_fault: "falla de sensor",
-  environmental_anomaly: "anomalía ambiental", P: "desviación puntual", D: "cambio secuencial", N: "energía residual" };
+  environmental_anomaly: "anomalía ambiental", positive: "positiva", negative: "negativa",
+  P: "desviación puntual", D: "cambio secuencial", N: "energía residual" };
+const exclusions = { skipped: "omitido por el flujo", classifier_abstained: "abstención del clasificador",
+  unknown_filter_signal: "señal desconocida", disabled: "deshabilitado", insufficient_data: "datos insuficientes" };
 function display(value) {
   if (value == null) return "sin dato";
   if (typeof value === "number") return value.toLocaleString("es", { maximumFractionDigits: 6 });
@@ -18,9 +21,15 @@ function comparison(label, before, after) {
 function filterDetails(change) {
   const list = document.createElement("ul");
   const names = { contextual: "Contextual", statistical_focus: "Estadístico", classifier: "Clasificador" };
+  const listed = new Set();
   for (const filter of change.filters || []) {
+    listed.add(filter.node_id);
     const item = document.createElement("li");
     item.textContent = (names[filter.module_type] || filter.node_id) + " · " + comparison("sospecha", filter.before, filter.after);
+    const signal = comparison("señal", filter.signal_before, filter.signal_after);
+    if (signal) item.append(" · " + signal);
+    const penalty = comparison("descuento en confianza", filter.penalty_before_pp, filter.penalty_after_pp);
+    if (penalty) item.append(" · " + penalty + " puntos porcentuales");
     if (filter.score_effect_pp != null) {
       if (filter.before == null) item.append(" · empezó a aportar");
       else if (filter.after == null) item.append(" · dejó de aportar");
@@ -94,10 +103,18 @@ function filterDetails(change) {
       }
       if (!b.window_evidence && filter.after != null) line(["Esta lectura carece de atribución por ventana del modelo."]);
     }
-    if (filter.after == null) line(["Filtro sin aporte en la lectura actual", change.excluded_filters?.[filter.node_id]]);
-    else if (!lines.children.length) line([filter.before === filter.after ? "El aporte del filtro se mantuvo." :
+    if (filter.after == null) {
+      const reason = change.excluded_filters?.[filter.node_id];
+      line(["Filtro sin aporte en la lectura actual", exclusions[reason] || reason]);
+    } else if (!penalty && !lines.children.length) line([filter.before === filter.after ? "El aporte del filtro se mantuvo." :
       "Esta lectura carece de evidencia adicional sobre el cambio."]);
     item.append(lines);
+    list.append(item);
+  }
+  for (const [node, reason] of Object.entries(change.excluded_filters || {})) {
+    if (listed.has(node)) continue;
+    const item = document.createElement("li");
+    item.textContent = `${names[node] || node} · ${exclusions[reason] || reason}`;
     list.append(item);
   }
   return list;

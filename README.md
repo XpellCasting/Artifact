@@ -376,10 +376,14 @@ python -m unittest discover -s tests/backend -p "test_filter_execution_trace.py"
 ### Confianza por lectura en Salida
 
 Salida calcula automáticamente `confidence` para cada lectura nueva, sin añadir
-un nodo al grafo. La política `uniform_v1` aplica `1 - media(sospechas)` a los
-resultados utilizables, con una aportación por nodo de filtro. Los parámetros
-de esta política quedan guardados una vez en `snapshot.confidence_policy`.
-La ponderación aprendida y la calibración se reservan para trabajo futuro.
+un nodo al grafo. La política `filter_agreement_v2` usa `N`, la cantidad de tipos
+de filtro habilitados, y `K`, la cantidad de tipos que emitieron al menos una
+señal positiva evaluable para esa lectura. Cada nodo con señal positiva aporta
+su sospecha normalizada multiplicada por `K/N`. Cada señal negativa evaluable
+aporta el 10 % de su sospecha, incluida la sospecha subumbral de FOCuS.
+Si un tipo tiene varios nodos, se promedian sus aportes evaluables. El índice
+`confidence` es `1 − suma de aportes por tipo / N` y se publica como porcentaje
+en Home Assistant. La configuración queda guardada en `snapshot.confidence_policy`.
 
 Los adaptadores usan las magnitudes originales de `execution_trace.evidence`:
 
@@ -394,21 +398,20 @@ Los adaptadores usan las magnitudes originales de `execution_trace.evidence`:
   corresponder a Normal o a una anomalía ambiental y no se usa como sospecha.
 
 El resultado mantiene `confidence_kind=operational_index` y
-`confidence_calibrated=false`. Un valor `0.90` representa un índice del 90 %,
-no una probabilidad calibrada de funcionamiento correcto. Los filtros omitidos,
-deshabilitados, sin datos o sin un puntaje válido no reciben una aportación cero:
-se excluyen de la media. `evidence_coverage` es la proporción de filtros
-habilitados que aportaron un puntaje válido; no multiplica la confianza. Los
-motivos de exclusión, adaptadores y referencias se guardan en
-`confidence_fusion`, con versión `reading-confidence-v1`.
+`confidence_calibrated=false`. Un valor `0.90` representa un índice del 90 %.
+`evidence_coverage` divide los tipos con al menos una señal evaluable por `N`.
+Los tipos habilitados permanecen en el denominador aunque sus nodos queden
+omitidos, se abstengan o carezcan de un resultado válido. `confidence_fusion`,
+con versión `reading-confidence-v2`, registra los tipos habilitados, evaluables
+y positivos, los motivos de exclusión por nodo, la sospecha normalizada sin
+ponderar, la señal, el aporte efectivo y el descuento final en el índice. Las
+referencias permiten consultar los puntajes originales en la traza.
 
 Sin evidencia utilizable, con una lectura inválida o sin ruta de salida,
-`confidence` es `null` y se registra el motivo. Una ejecución pendiente o con
-error tampoco produce confianza válida. Cada lectura se calcula por separado,
-antes de comparar con ground truth. Las uniones y decisiones no aportan votos
-adicionales ni cambian el índice; las evidencias ejecutadas en ramas descartadas
-siguen disponibles a través de la traza. Los cambios de orden solo afectan al
-índice cuando modifican las evidencias producidas.
+`confidence` es `null` y se registra el motivo. El cálculo se realiza por lectura,
+antes de comparar con ground truth. Las evidencias de filtros ejecutados en
+ramas descartadas siguen disponibles a través de la traza. Los cambios de orden
+solo afectan al índice cuando modifican las evidencias producidas.
 
 Los valores se guardan y se consultan mediante los archivos y endpoints de
 resultados existentes, tanto en CSV como en directo. Las ejecuciones anteriores
@@ -457,16 +460,17 @@ control de los sensores que selecciona. Estas entidades se excluyen de las
 entradas del puente para impedir realimentación.
 
 Los atributos incluyen sensor y valor de origen, fecha de la lectura, fecha de
-evaluación, flujo, ejecución, hash de configuración, cobertura y cantidad de
-filtros utilizados. La confianza sigue siendo un índice operativo sin calibrar.
+evaluación, flujo, ejecución, hash de configuración, cobertura, versión de la
+política y cantidad de tipos de filtro habilitados, evaluables y positivos.
 Home Assistant gestiona `last_changed` cuando cambia el estado; `evaluated_at`
 identifica cada lectura procesada, aunque conserve el mismo porcentaje.
 
 Desde la versión 0.6.0 de la integración y con el backend actualizado,
 `confidence_change_reason` explica el último cambio y `confidence_change_detail`
 guarda las dos lecturas comparadas, la cobertura, el orden real de ejecución
-y los aportes de cada filtro. Las lecturas consecutivas con igual porcentaje
-conservan el motivo anterior. Una sesión nueva empieza su propia comparación.
+y la variación en puntos porcentuales atribuida a cada filtro. Las lecturas
+consecutivas con igual porcentaje conservan el motivo anterior. Una sesión nueva
+empieza su propia comparación.
 El detalle contextual incluye los sensores relacionados y las referencias a la
 evidencia completa. Si la lista supera el espacio reservado para Recorder, se
 indica el número total de vecinos. Los cambios de disponibilidad de un filtro

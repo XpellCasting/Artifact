@@ -92,7 +92,7 @@ class FilterTraceTests(unittest.TestCase):
                         self.assertEqual(item["flow_id"], "flow-fixture")
                         self.assertEqual(len(item["config_hash"]), 64)
                         self.assertFalse(item["confidence_calibrated"])
-                        self.assertEqual(item["confidence_fusion"]["method"], "uniform_v1")
+                        self.assertEqual(item["confidence_fusion"]["method"], "filter_agreement_v2")
 
     def test_unconfigured_filters_are_identified_without_fabricating_evidence(self):
         for count in (1, 2, 3):
@@ -170,6 +170,8 @@ class FilterTraceTests(unittest.TestCase):
         diagnosis = next(entry for entry in trace["evidence"] if entry["node_id"] == "classifier")
         self.assertEqual(diagnosis["status"], "indeterminate")
         self.assertEqual(diagnosis["data"]["class_scores"]["sensor_fault"], .3)
+        self.assertEqual(item["evidence_coverage"], 1 / 3)
+        self.assertEqual(item["confidence_fusion"]["excluded_filters"]["classifier"], "classifier_abstained")
 
     def test_shared_call_timing_is_grouped_and_observations_stay_separate(self):
         _, outputs, _ = self.run_flow(events=self.events(2))

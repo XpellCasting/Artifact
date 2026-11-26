@@ -20,7 +20,11 @@ test("recorded decreases and increases retain their own evidence across plateaus
           filters: [{ node_id: "f2", module_type: "contextual", before: 0, after: 0.6, impact_pp: -30 }] } } });
     const down = recorded("decrease", "a", 70, "2026-11-18T01:00:00Z", "Bajó por el contexto");
     const neighbor = { neighbor_id: "binary_sensor.hall", observed_value: 1, observation_status: "contradicts" };
-    down.attributes.confidence_change_detail.filters[0].evidence = { neighbors: [neighbor] };
+    Object.assign(down.attributes.confidence_change_detail.filters[0], {
+      signal_before: "negative", signal_after: "positive", penalty_before_pp: 0, penalty_after_pp: 30,
+      evidence: { neighbors: [neighbor] },
+    });
+    down.attributes.confidence_change_detail.excluded_filters = { classifier: "skipped" };
     const plateau = { ...down, attributes: { ...down.attributes, evaluated_at: "2026-11-18T01:01:00Z" } };
     const up = recorded("increase", "b", 100, "2026-11-18T01:02:00Z", "Volvió a subir");
     const change = up.attributes.confidence_change_detail;
@@ -52,6 +56,10 @@ test("recorded decreases and increases retain their own evidence across plateaus
     assert.match(visibleDetails, /binary_sensor.hall · valor observado 1 → 1 · relación contradice → respalda/);
     assert.match(visibleDetails, /Desviación de la lectura 5 → 0/);
     assert.match(visibleDetails, /Ventana de 1 h.*-20 puntos en la puntuación de falla/);
+    const earlierDetails = root.querySelectorAll(".rows > details > ul")[1].textContent;
+    assert.match(earlierDetails, /señal negativa → positiva/);
+    assert.match(earlierDetails, /descuento en confianza 0 → 30 puntos porcentuales/);
+    assert.match(earlierDetails, /Clasificador · omitido por el flujo/);
     assert.match(root.querySelector(".current-evidence").textContent, /binary_sensor.hall/);
     card.hass = { states: {}, callApi: () => new Promise(resolve => { pending = resolve; }) };
     const old = card.load();

@@ -64,6 +64,10 @@ def observation_valid(item: dict[str, Any]) -> bool:
 
 
 def _node(key, kind, x, y=180, **config):
+    labels = {"input": "Datos del sensor", "statistical_focus": "Estadístico-temporal",
+              "contextual": "Contextual-espacial", "classifier": "Clasificador"}
+    if kind in labels:
+        config.setdefault("label", labels[kind])
     return {"id": key, "type": kind, "position": {"x": x, "y": y},
             "config": {"evidence_policy": "independent", **config}}
 
@@ -83,9 +87,10 @@ def _statistical_node(x, y=180):
 def default_flow() -> dict[str, Any]:
     return {
         "name": "Tesis · Secuencial",
-        "nodes": [_node("input", "input", 0), _statistical_node(260),
-                  _node("contextual", "contextual", 520), _node("classifier", "classifier", 780),
-                  _node("output", "output", 1040, verdict_policy="sequential_v1")],
+        "nodes": [_node("input", "input", 0, 60), _statistical_node(260, 60),
+                  _node("contextual", "contextual", 560, 180),
+                  _node("classifier", "classifier", 860, 320),
+                  _node("output", "output", 1160, 60, verdict_policy="sequential_v1", label="Diagnóstico")],
         "edges": [_edge("input", "statistical"), _edge("statistical", "contextual", "positive"),
                   _edge("statistical", "output", "negative", "unknown"),
                   _edge("contextual", "output", "negative"),
@@ -98,18 +103,18 @@ def thesis_flows():
         "name": "Tesis · Paralelo",
         "nodes": [_node("input", "input", 0), _statistical_node(260, 50),
                   _node("contextual", "contextual", 260, 310),
-                  _node("scores", "merge", 520, mode="any", label="Reunir puntajes"),
+                  _node("scores", "merge", 540, mode="any", label="Puntajes temporal y contextual"),
                   _node("classifier", "classifier", 780, verdict_policy="parallel_v1"),
-                  _node("output", "output", 1040, verdict_policy="classifier_v1")],
+                  _node("output", "output", 1040, verdict_policy="classifier_v1", label="Diagnóstico")],
         "edges": [_edge("input", "statistical"), _edge("input", "contextual"),
                   _edge("statistical", "scores"), _edge("contextual", "scores"),
                   _edge("scores", "classifier"), _edge("classifier", "output")],
     }
     hybrid = {
         "name": "Tesis · Híbrido",
-        "nodes": [_node("input", "input", 0), _statistical_node(260),
-                  _node("contextual", "contextual", 520, 50), _node("classifier", "classifier", 520, 310),
-                  _node("output", "output", 780, verdict_policy="hybrid_v1", label="Fusión de veredictos")],
+        "nodes": [_node("input", "input", 0, 70), _statistical_node(260, 70),
+                  _node("contextual", "contextual", 560, 180), _node("classifier", "classifier", 560, 320),
+                  _node("output", "output", 880, 70, verdict_policy="hybrid_v1", label="Fusión de veredictos")],
         "edges": [_edge("input", "statistical"), _edge("statistical", "output", "negative", "unknown"),
                   _edge("statistical", "contextual", "positive"), _edge("statistical", "classifier", "positive"),
                   _edge("contextual", "output"), _edge("classifier", "output")],
